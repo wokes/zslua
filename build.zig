@@ -140,6 +140,7 @@ pub fn build(b: *Build) void {
         const run_lsl_tests = b.addRunArtifact(lsl_tests);
         const lsl_test_step = b.step("test-lsl", "Run LSL-specific tests");
         lsl_test_step.dependOn(&run_lsl_tests.step);
+        test_step.dependOn(&run_lsl_tests.step);
     }
 
     const docs = b.addObject(.{
