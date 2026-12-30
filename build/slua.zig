@@ -12,6 +12,10 @@ pub fn configureWithTailslide(b: *Build, target: Build.ResolvedTarget, optimize:
         .target = target,
         .optimize = optimize,
         .link_libcpp = true,
+        // Zig stops the program at undefined behaviour in C++. slua relies on what the processor
+        // does there, for example with a large number as a table key, and is built without
+        // these checks for Second Life.
+        .sanitize_c = .off,
     });
     const library = b.addLibrary(.{
         .name = "slua",

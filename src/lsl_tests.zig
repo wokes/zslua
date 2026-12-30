@@ -779,3 +779,18 @@ test "type of a buffer" {
     try expectEqual(zslua.LuaType.buffer, lua.typeOf(-1));
     try expectEqualStrings("buffer", lua.typeName(lua.typeOf(-1)));
 }
+
+test "LSL constants beyond the range of an integer compile" {
+    const result = try zslua.compileLSL(testing.allocator,
+        \\integer LOWEST = -2147483648;
+        \\default { state_entry() { llOwnerSay((string)[LOWEST, 2147483647 + 1, -2147483648 - 1, 2147483647 * 3, 1 << 33, (integer)1e20]); } }
+    );
+    switch (result) {
+        .bytecode => |bc| testing.allocator.free(bc),
+        .@"error" => |err| {
+            defer testing.allocator.free(err);
+            std.debug.print("LSL compile error: {s}\n", .{err});
+            return error.LSLCompilationFailed;
+        },
+    }
+}
