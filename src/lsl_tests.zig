@@ -740,3 +740,31 @@ test "LSL compileLSL: load and run bytecode" {
         },
     }
 }
+
+test "event handlers and event names" {
+    const lua: *Lua = try initLSLState(testing.allocator);
+    defer lua.deinit();
+
+    lua.setTop(0);
+    lua.createEventManager();
+    lua.pushValue(1);
+    lua.setGlobal("LLEvents");
+    try lua.doString(
+        \\LLEvents:on("listen", function() end)
+        \\LLEvents:on("listen", function() end)
+    );
+
+    lua.setTop(1);
+    _ = lua.pushString("listen");
+    lua.getEventListeners();
+    try expectEqual(2, lua.rawLen(-1));
+
+    lua.setTop(1);
+    _ = lua.pushString("timer");
+    lua.getEventListeners();
+    try expectEqual(0, lua.rawLen(-1));
+
+    lua.setTop(1);
+    lua.getEventNames();
+    try expectEqual(1, lua.rawLen(-1));
+}

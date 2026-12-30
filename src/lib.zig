@@ -4728,7 +4728,7 @@ pub const Lua = opaque {
         if (lang != .luau) @compileError(@src().fn_name ++ " is only available in slua (Luau fork).");
         // Get metatable of the userdata at index 1
         lua.getMetatable(1) catch unreachable;
-        _ = lua.getField(-1, "listeners");
+        _ = lua.getField(-1, "handlers");
         lua.remove(-2); // Remove metatable
         lua.pushValue(1); // LLEvents userdata
         lua.pushValue(2); // event name
