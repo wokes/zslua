@@ -116,6 +116,9 @@ pub fn build(b: *Build) void {
                 .target = target,
                 .optimize = optimize,
             }),
+            // Zig's own backend (the default for Linux debug builds) can't unwind C++
+            // exceptions, so a script error would end the process instead of reaching pcall.
+            .use_llvm = true,
         });
         tests.root_module.addImport("zslua", zslua);
         // Explicitly link slua to ensure LSLCompiler.cpp is included
@@ -132,6 +135,8 @@ pub fn build(b: *Build) void {
                 .target = target,
                 .optimize = optimize,
             }),
+            // As above
+            .use_llvm = true,
         });
         lsl_tests.root_module.addImport("zslua", zslua);
         // Explicitly link slua to ensure LSLCompiler.cpp is included
