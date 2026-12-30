@@ -51,28 +51,9 @@ pub const SLConstant = union(LSLType) {
             .integer => |val| lua.pushNumber(@floatFromInt(val)),
             .float => |val| lua.pushNumber(@floatCast(val)),
             .string => |val| _ = lua.pushString(val),
-            .key => |val| {
-                // For keys (UUIDs), we should use the uuid function from the lsl library
-                // For now, push as string - the lsl library handles UUID type internally
-                // In the full slua implementation, this calls luaSL_pushuuidlstring
-                _ = lua.pushString(val);
-            },
+            .key => |val| lua.pushUUID(val),
             .vector => |val| lua.pushVector(val[0], val[1], val[2]),
-            .quaternion => |val| {
-                // Quaternions in slua are pushed using luaSL_pushquaternion
-                // which is a 4-component vector. In Luau, we use a 4-vector or
-                // call the toquaternion function. For now, push as 4-vector.
-                // Note: luau_vector_size might be 3, so we may need to handle this
-                // through the Lua API instead
-                if (lib.luau_vector_size == 4) {
-                    lua.pushVector(val[0], val[1], val[2], val[3]);
-                } else {
-                    // For 3-vector builds, we need to use toquaternion from Lua
-                    // For now, push the x,y,z components only (lossy for quaternions)
-                    // A proper implementation would call the quaternion constructor
-                    lua.pushVector(val[0], val[1], val[2]);
-                }
-            },
+            .quaternion => |val| lua.pushQuaternion(val[0], val[1], val[2], val[3]),
             else => lua.pushNil(),
         }
     }
