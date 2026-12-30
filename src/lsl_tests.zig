@@ -768,3 +768,12 @@ test "event handlers and event names" {
     lua.getEventNames();
     try expectEqual(1, lua.rawLen(-1));
 }
+
+test "type of a buffer" {
+    const lua: *Lua = try initLSLState(testing.allocator);
+    defer lua.deinit();
+
+    try lua.doString("return buffer.create(4)");
+    try expectEqual(zslua.LuaType.buffer, lua.typeOf(-1));
+    try expectEqualStrings("buffer", lua.typeName(lua.typeOf(-1)));
+}

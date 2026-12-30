@@ -494,6 +494,7 @@ pub const LuaType = switch (lang) {
         function = c.LUA_TFUNCTION,
         userdata = c.LUA_TUSERDATA,
         thread = c.LUA_TTHREAD,
+        buffer = c.LUA_TBUFFER,
     },
     else => enum(i5) {
         none = c.LUA_TNONE,
