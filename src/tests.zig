@@ -3126,3 +3126,73 @@ test "function registration with fnRegsFromType" {
     try lua.doString("res = fnregs.add(100, fnregs.neg(25))");
     try expectEqual(75, lua.get(i32, "res"));
 }
+
+// Numbers outside the range of an integer, which Zig's checks for C++ would stop the program at
+
+test "every number except NaN is a table key" {
+    const lua: *Lua = try .init(testing.allocator);
+    defer lua.deinit();
+    lua.openLibs();
+
+    lua.doString(
+        \\local keys = { 1767000000000, -1767000000000, 2147483648, -2147483648, -2147483649, 1e300, -1e300, math.huge, -math.huge, 0.5, -0.5 }
+        \\-- An empty table, one with an array, and a table with a metatable take different paths
+        \\for _, t in { {}, { 10, 20, 30 }, setmetatable({}, { __index = function() return nil end }) } do
+        \\    local count = #t
+        \\    for i, key in keys do
+        \\        assert(t[key] == nil and rawget(t, key) == nil, `{key} is set already`)
+        \\        t[key] = i
+        \\    end
+        \\    for i, key in keys do
+        \\        assert(t[key] == i and rawget(t, key) == i, `{key} is lost`)
+        \\        assert(table.find(keys, key) == i)
+        \\    end
+        \\    assert(#t == count)
+        \\    local copy = table.clone(t)
+        \\    for key in copy do t[key] = nil end
+        \\    assert(next(t) == nil and copy[math.huge] == 8)
+        \\    rawset(t, 1e300, "raw")
+        \\    assert(t[1e300] == "raw")
+        \\end
+        \\local t = { [1767000000000] = 1 }
+        \\t[1767000000000] += 1
+        \\assert(t[1767000000000] == 2 and t[1767000000001] == nil)
+        \\-- NaN is no key, as before
+        \\assert(t[0 / 0] == nil)
+        \\local ok, message = pcall(function() t[0 / 0] = 1 end)
+        \\assert(not ok and string.find(message, "NaN"), message)
+    ) catch |err| {
+        std.debug.print("{s}\n", .{lua.toString(-1) catch "unknown"});
+        return err;
+    };
+}
+
+test "library functions accept numbers of any size" {
+    const lua: *Lua = try .init(testing.allocator);
+    defer lua.deinit();
+    lua.openLibs();
+
+    lua.doString(
+        \\for _, n in { 1767000000000, -1767000000000, 2147483648, 1e300, -1e300, math.huge, -math.huge, 0 / 0 } do
+        \\    local t = { 1, 2, 3 }
+        \\    -- Whether they raise an error is up to slua, but the program has to go on
+        \\    pcall(table.insert, t, n, 1)
+        \\    pcall(table.remove, t, n)
+        \\    pcall(table.concat, t, ",", n, n)
+        \\    pcall(table.unpack, t, n, n)
+        \\    pcall(table.move, t, n, n, 1)
+        \\    pcall(select, n, 1, 2)
+        \\    pcall(string.sub, "text", n, n)
+        \\    pcall(string.char, n)
+        \\    pcall(bit32.bor, n, n)
+        \\    pcall(bit32.lshift, 1, n)
+        \\    local b = buffer.create(8)
+        \\    assert(not pcall(buffer.readu8, b, n), n)
+        \\    pcall(buffer.writei32, b, 0, n)
+        \\end
+        \\assert(bit32.band(4294967296 + 5, 7) == 5)
+    ) catch |err| {
+        std.debug.print("{s}\n", .{lua.toString(-1) catch "unknown"});
+        return err;
+    };
+}
