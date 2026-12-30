@@ -78,9 +78,10 @@ test "LSL integer cast" {
     const lua: *Lua = try initLSLState(testing.allocator);
     defer lua.deinit();
 
-    // Test integer() cast function
+    // integer() cuts off the fraction. An integer never equals a number.
     try lua.doString(
-        \\return integer(5.7) == 5
+        \\local i = integer(5.7)
+        \\return typeof(i) == "integer" and i == integer(5) and i ~= 5 and integer(-5.7) == integer(-5)
     );
     try expectEqual(true, lua.toBoolean(-1));
 }
@@ -137,7 +138,8 @@ test "LSL list operations" {
         \\local result = {}
         \\for i, v in ipairs(list1) do result[i] = v end
         \\for i, v in ipairs(list2) do result[#list1 + i] = v end
-        \\return #result == 6
+        \\-- The length is an integer, the elements stay numbers
+        \\return #result == integer(6) and #result ~= 6 and result[1] == 1 and result[6] == 6
     );
     try expectEqual(true, lua.toBoolean(-1));
 }
@@ -289,7 +291,7 @@ test "LSL for loop" {
         \\for i = 0, 2 do
         \\  table.insert(results, i)
         \\end
-        \\return #results == 3 and results[1] == 0 and results[2] == 1 and results[3] == 2
+        \\return #results == integer(3) and #results ~= 3 and results[1] == 0 and results[2] == 1 and results[3] == 2
     );
     try expectEqual(true, lua.toBoolean(-1));
 }
@@ -448,7 +450,7 @@ test "LSL list manipulation" {
         \\table.insert(list, 4)
         \\table.insert(list, 2, 99) -- insert at position 2
         \\local removed = table.remove(list, 3) -- remove position 3
-        \\return #list == 4 and list[2] == 99 and removed == 2
+        \\return #list == integer(4) and #list ~= 4 and list[2] == 99 and removed == 2
     );
     try expectEqual(true, lua.toBoolean(-1));
 }
