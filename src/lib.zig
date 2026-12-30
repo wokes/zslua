@@ -1135,6 +1135,17 @@ pub const Lua = opaque {
         unreachable;
     }
 
+    /// Stop the running code with an error that nothing in Lua can catch, not even pcall.
+    /// It only stops at the `resumeThread()` that started the outermost thread, which returns
+    /// error.LuaKilled. `protectedCall()` doesn't catch it, so without a thread around it the
+    /// whole process ends.
+    /// Only available in slua (ServerLua)
+    pub fn killError(lua: *Lua, msg: [:0]const u8) noreturn {
+        if (lang != .luau) @compileError(@src().fn_name ++ " is only available in slua (Luau fork).");
+        c.lua_killerror(@ptrCast(lua), msg.ptr);
+        unreachable;
+    }
+
     /// Perform a full garbage-collection cycle
     /// See https://www.lua.org/manual/5.4/manual.html#lua_gc
     pub fn gcCollect(lua: *Lua) void {
@@ -2479,6 +2490,7 @@ pub const Lua = opaque {
             StatusCode.err_runtime => return error.LuaRuntime,
             StatusCode.err_memory => return error.OutOfMemory,
             StatusCode.err_error => return error.LuaMsgHandler,
+            c.LUA_ERRKILL => return error.LuaKilled,
             else => return @enumFromInt(thread_status),
         }
     }
