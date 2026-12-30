@@ -3126,3 +3126,41 @@ test "function registration with fnRegsFromType" {
     try lua.doString("res = fnregs.add(100, fnregs.neg(25))");
     try expectEqual(75, lua.get(i32, "res"));
 }
+
+test "killError can't be caught in Lua" {
+    if (zslua.lang != .luau) return;
+
+    const lua: *Lua = try .init(testing.allocator);
+    defer lua.deinit();
+    lua.openLibs();
+
+    const kill = struct {
+        fn kill(l: *Lua) i32 {
+            l.killError("stopped");
+        }
+    }.kill;
+    lua.pushFunction(zslua.wrap(kill));
+    lua.setGlobal("kill");
+
+    for ([_][:0]const u8{
+        "kill()",
+        "pcall(kill)",
+        "xpcall(kill, function() end)",
+        "coroutine.resume(coroutine.create(kill))",
+        "coroutine.wrap(function() pcall(kill) end)()",
+        "table.sort({ 1, 2 }, kill)",
+    }) |code| {
+        const source = try std.fmt.allocPrintSentinel(testing.allocator, "{s} survived = true", .{code}, 0);
+        defer testing.allocator.free(source);
+
+        const thread = lua.newThread();
+        try thread.loadString(source);
+        try expectError(error.LuaKilled, thread.resumeThread(lua, 0));
+        try expect(std.mem.endsWith(u8, try thread.toString(-1), "stopped"));
+        try expectError(error.LuaError, lua.getGlobal("survived"));
+        lua.pop(2);
+    }
+
+    // Other code still runs
+    try lua.doString("survived = true");
+}
