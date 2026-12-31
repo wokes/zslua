@@ -86,6 +86,18 @@ test "LSL integer cast" {
     try expectEqual(true, lua.toBoolean(-1));
 }
 
+test "push an integer of LSL's own type" {
+    // Without the thread data for LSL, as in an SLua script
+    const lua: *Lua = try .init(testing.allocator);
+    defer lua.deinit();
+    for ([_]i32{ 0, 1, -1, std.math.minInt(i32), std.math.maxInt(i32) }) |value| {
+        lua.pushTypedLSLInteger(value);
+        try expectEqual(@intFromEnum(zslua.lsl_builtins.LSLType.integer), lua.getLSLType(-1));
+        try expectEqual(value, try lua.toInteger(-1));
+        lua.pop(1);
+    }
+}
+
 test "LSL vector arithmetic" {
     const lua: *Lua = try initLSLState(testing.allocator);
     defer lua.deinit();

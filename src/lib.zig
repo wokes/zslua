@@ -4884,6 +4884,20 @@ pub const Lua = opaque {
         _ = c.luaSL_pushnativeinteger(@ptrCast(lua), val);
     }
 
+    /// Push an integer of LSL's own type, also in an SLua script. `pushLSLInteger` gives
+    /// those a number. The same as the macro `luaSL_pushinteger`.
+    ///
+    /// Only available in slua (ServerLua)
+    ///
+    /// * Pops:   `0`
+    /// * Pushes: `1`
+    /// * Errors: `never`
+    pub fn pushTypedLSLInteger(lua: *Lua, val: i32) void {
+        if (lang != .luau) @compileError(@src().fn_name ++ " is only available in slua (Luau fork).");
+        const bits: usize = @bitCast(@as(isize, val));
+        c.lua_pushlightuserdatatagged(@ptrCast(lua), @ptrFromInt(bits), c.LU_TAG_LSL_INTEGER);
+    }
+
     /// Push an LSL index-like value (1-based index) onto the stack
     ///
     /// Only available in slua (ServerLua)
