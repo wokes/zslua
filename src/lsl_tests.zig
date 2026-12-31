@@ -783,6 +783,46 @@ test "event handlers and event names" {
     try expectEqual(1, lua.rawLen(-1));
 }
 
+var timer_clock: f64 = 0;
+var timer_wait: f64 = -1;
+
+fn readTimerClock(_: ?*zslua.LuaState) callconv(.c) f64 {
+    return timer_clock;
+}
+
+fn setTimerWait(_: ?*zslua.LuaState, seconds: f64) callconv(.c) void {
+    timer_wait = seconds;
+}
+
+test "LLTimers follow the clock and ask for the next timer event" {
+    const lua: *Lua = try initLSLState(testing.allocator);
+    defer lua.deinit();
+    lua.setTimerCallbacks(&readTimerClock, &setTimerWait);
+
+    lua.createEventManager();
+    lua.pushValue(-1);
+    lua.setGlobal("LLEvents");
+    lua.createTimerManager();
+    lua.setGlobal("LLTimers");
+
+    timer_clock = 100;
+    try lua.doString(
+        \\ticks = ""
+        \\LLTimers:once(3, function(at) ticks ..= `once {at} ` end)
+        \\every = LLTimers:every(2, function(at, interval) ticks ..= `every {at} {interval} ` end)
+    );
+    try expectEqual(2, timer_wait);
+    // Too early, on time, and late
+    for ([_][2]f64{ .{ 101, 1 }, .{ 102, 1 }, .{ 103.5, 0.5 } }) |step| {
+        timer_clock, const wait = step;
+        try lua.doString("LLTimers:_tick()");
+        try expectEqual(wait, timer_wait);
+    }
+    try lua.doString("LLTimers:off(every) return ticks");
+    try expectEqualStrings("every 102 2 once 103 ", try lua.toString(-1));
+    try expectEqual(0, timer_wait);
+}
+
 test "type of a buffer" {
     const lua: *Lua = try initLSLState(testing.allocator);
     defer lua.deinit();

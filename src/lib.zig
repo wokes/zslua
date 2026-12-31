@@ -688,6 +688,12 @@ pub const Lua = opaque {
         } else return error.OutOfMemory;
     }
 
+    /// Returns the seconds on a clock that never goes back
+    pub const ClockProvider = *const fn (?*LuaState) callconv(.c) f64;
+
+    /// Asks for a `timer` event after this many seconds. 0 means that no timer is left.
+    pub const TimerSetter = *const fn (?*LuaState, f64) callconv(.c) void;
+
     // Minimal runtime state structure for LSL
     // Must match the layout of lua_SLRuntimeState from lua.h:
     // struct lua_SLRuntimeState {
@@ -701,8 +707,8 @@ pub const Lua = opaque {
         uuidWeakTab: c_int,
         uuidCompressedWeakTab: c_int,
         eventHandlerRegistrationCb: ?*anyopaque,
-        setTimerEventCb: ?*anyopaque,
-        clockProvider: ?*anyopaque,
+        setTimerEventCb: ?TimerSetter,
+        clockProvider: ?ClockProvider,
         performanceClockProvider: ?*anyopaque,
         randomProvider: ?*anyopaque,
     };
@@ -799,6 +805,21 @@ pub const Lua = opaque {
         if (ptr) |runtime_state_ptr| {
             const runtime_state: *RuntimeState = @ptrCast(@alignCast(runtime_state_ptr));
             runtime_state.slIdentifier = identifier;
+        }
+    }
+
+    /// Set how LLTimers learns the time, and how it asks for its next `timer` event. Without
+    /// them its clock stands still, and it never asks.
+    /// Must be called after initLSLThreadData
+    /// Only available in slua (ServerLua/Luau fork)
+    pub fn setTimerCallbacks(lua: *Lua, clock: ClockProvider, set_timer: TimerSetter) void {
+        if (lang != .luau) @compileError(@src().fn_name ++ " is only available in slua (Luau fork).");
+
+        const ptr = c.lua_getthreaddata(@ptrCast(lua));
+        if (ptr) |runtime_state_ptr| {
+            const runtime_state: *RuntimeState = @ptrCast(@alignCast(runtime_state_ptr));
+            runtime_state.clockProvider = clock;
+            runtime_state.setTimerEventCb = set_timer;
         }
     }
 
