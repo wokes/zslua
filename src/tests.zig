@@ -3234,3 +3234,54 @@ test "killError can't be caught in Lua" {
     // Other code still runs
     try lua.doString("survived = true");
 }
+
+test "breakThread stops a thread halfway, and it goes on from there" {
+    if (zslua.lang != .luau) return;
+
+    const lua: *Lua = try .init(testing.allocator);
+    defer lua.deinit();
+    lua.openLibs();
+
+    const callbacks = struct {
+        fn pause(l: *Lua) i32 {
+            l.setInterruptCallbackFn(&interrupt);
+            l.interruptOnCallTail();
+            return 0;
+        }
+
+        fn interrupt(state: ?*zslua.LuaState, gc: c_int) callconv(.c) void {
+            const l: *Lua = @ptrCast(state.?);
+            if ((gc != -1 and gc != -6) or !l.isYieldable()) return;
+            l.setInterruptCallbackFn(null);
+            l.breakThread();
+        }
+    };
+    lua.pushFunction(zslua.wrap(callbacks.pause));
+    lua.setGlobal("pause");
+
+    for ([_][:0]const u8{
+        "pause()",
+        "pcall(pause)",
+        "xpcall(pause, function() end)",
+        "coroutine.resume(coroutine.create(pause))",
+        "coroutine.wrap(function() pcall(function() pause() end) end)()",
+        // Can't stop in there, so it stops after it
+        "table.concat({ tostring(setmetatable({}, { __tostring = function() pause() return '' end })) })",
+    }) |code| {
+        const source = try std.fmt.allocPrintSentinel(testing.allocator, "after = false local x = 1 {s} after = x return 5", .{code}, 0);
+        defer testing.allocator.free(source);
+        errdefer std.debug.print("{s}\n", .{code});
+
+        const thread = lua.newThread();
+        try thread.loadString(source);
+        try expectEqual(.@"break", try thread.resumeThread(lua, 0));
+        _ = try lua.getGlobal("after");
+        try expect(!lua.toBoolean(-1));
+
+        try expectEqual(.ok, try thread.resumeThread(lua, 0));
+        try expectEqual(5, try thread.toInteger(-1));
+        _ = try lua.getGlobal("after");
+        try expectEqual(1, try lua.toInteger(-1));
+        lua.pop(3);
+    }
+}
