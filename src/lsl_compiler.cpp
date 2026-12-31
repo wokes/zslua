@@ -1,8 +1,11 @@
-// slua's LSL compiler, with one correction to the tree that Tailslide reads: in Second Life
-// a minus counts after the *, / and % behind it, so 8 / -4 / 2 is 8 / -(4 / 2). Tailslide does
-// this for -x, but it reads -4 as one number.
+// slua's LSL compiler, with two corrections to the tree that Tailslide makes:
+// - In Second Life a minus counts after the *, / and % behind it, so 8 / -4 / 2 is 8 / -(4 / 2).
+//   Tailslide does this for -x, but it reads -4 as one number.
+// - 16777217 * 1.0 calculates with exactly 16777217, as an integer variable does. slua writes
+//   float constants with 32 bits, which can't hold every integer.
 
 #include <tailslide/tailslide.hh>
+#include <tailslide/passes/constant_expression_simplifier.hh>
 
 using namespace Tailslide;
 
@@ -98,6 +101,37 @@ struct SecondLifeParser : ScopedScriptParser
     }
 };
 
-// slua calculates constants right after it reads the script, so it has to use this parser
+/// Whether a calculation uses this float. Everywhere else it's rounded to 32 bits anyway.
+static bool isCalculatedWith(LSLASTNode* node)
+{
+    auto* user = node->getParent();
+    while (user->getNodeSubType() == NODE_PARENTHESIS_EXPRESSION ||
+        (user->getNodeSubType() == NODE_TYPECAST_EXPRESSION && user->getIType() == LST_FLOATINGPOINT))
+        user = user->getParent();
+    return user->getNodeSubType() == NODE_BINARY_EXPRESSION || user->getNodeSubType() == NODE_UNARY_EXPRESSION;
+}
+
+struct SecondLifeSimplifier : ConstantExpressionSimplifier
+{
+    using ConstantExpressionSimplifier::ConstantExpressionSimplifier;
+    using ConstantExpressionSimplifier::visit;
+
+    bool visit(LSLTypecastExpression* cast) override
+    {
+        auto* child = cast->getChildExpr();
+        if (cast->getIType() == LST_FLOATINGPOINT && child->getIType() == LST_INTEGER &&
+            child->getNodeSubType() == NODE_CONSTANT_EXPRESSION && isCalculatedWith(cast))
+        {
+            double value = ((LSLIntegerConstant*)child->getConstantValue())->getValue();
+            // The script converts this integer while it runs, which is exact
+            if ((float)value != value)
+                return true;
+        }
+        return ConstantExpressionSimplifier::visit(cast);
+    }
+};
+
+// slua calculates constants right after it reads the script, so it has to use these two
 #define ScopedScriptParser SecondLifeParser
+#define ConstantExpressionSimplifier SecondLifeSimplifier
 #include "Compiler/src/LSLCompiler.cpp"

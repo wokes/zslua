@@ -873,6 +873,30 @@ fn expressionBytecode(allocator: std.mem.Allocator, expression: []const u8) ![]c
     }
 }
 
+fn expectSameBytecode(actual_expression: []const u8, expected_expression: []const u8) !void {
+    const actual = try expressionBytecode(testing.allocator, actual_expression);
+    defer testing.allocator.free(actual);
+    const expected = try expressionBytecode(testing.allocator, expected_expression);
+    defer testing.allocator.free(expected);
+    testing.expectEqualSlices(u8, expected, actual) catch |err| {
+        std.debug.print("{s} isn't {s}\n", .{ actual_expression, expected_expression });
+        return err;
+    };
+}
+
+fn expectCompileError(expression: []const u8) !void {
+    const source = try std.fmt.allocPrint(testing.allocator, "integer a; integer b; float f; default {{ state_entry() {{ list l = [{s}]; }} }}", .{expression});
+    defer testing.allocator.free(source);
+    switch (try zslua.compileLSL(testing.allocator, source)) {
+        .bytecode => |bytecode| {
+            testing.allocator.free(bytecode);
+            std.debug.print("{s} compiled\n", .{expression});
+            return error.TestUnexpectedResult;
+        },
+        .@"error" => |message| testing.allocator.free(message),
+    }
+}
+
 test "LSL: a minus counts after the *, / and % behind it" {
     const same = [_][2][]const u8{
         .{ "a / -4 / b", "a / -(4 / b)" },
@@ -896,28 +920,32 @@ test "LSL: a minus counts after the *, / and % behind it" {
         .{ "a * -4 - b * a", "(a * -4) - (b * a)" },
         .{ "-4 << a", "(-4 << a)" },
     };
-    for (same) |expressions| {
-        const actual = try expressionBytecode(testing.allocator, expressions[0]);
-        defer testing.allocator.free(actual);
-        const expected = try expressionBytecode(testing.allocator, expressions[1]);
-        defer testing.allocator.free(expected);
-        testing.expectEqualSlices(u8, expected, actual) catch |err| {
-            std.debug.print("{s} isn't {s}\n", .{ expressions[0], expressions[1] });
-            return err;
-        };
-    }
+    for (same) |expressions| try expectSameBytecode(expressions[0], expressions[1]);
 
     // Wrong scripts still give an error
-    for ([_][]const u8{ "a * -4 * \"text\"", "~-0.5 * a", "-4 *", "a * -4 / * b" }) |expression| {
-        const source = try std.fmt.allocPrint(testing.allocator, "integer a; default {{ state_entry() {{ a = {s}; }} }}", .{expression});
-        defer testing.allocator.free(source);
-        switch (try zslua.compileLSL(testing.allocator, source)) {
-            .bytecode => |bytecode| {
-                testing.allocator.free(bytecode);
-                std.debug.print("{s} compiled\n", .{expression});
-                return error.TestUnexpectedResult;
-            },
-            .@"error" => |message| testing.allocator.free(message),
-        }
-    }
+    for ([_][]const u8{ "a * -4 * \"text\"", "~-0.5 * a", "-4 *", "a * -4 / * b" }) |expression|
+        try expectCompileError(expression);
+}
+
+test "LSL: a whole number is only rounded to a 32-bit float outside of calculations" {
+    const same = [_][2][]const u8{
+        // In brackets, slua converts the number while the script runs, which is exact
+        .{ "f * 16777217", "f * (16777217)" },
+        .{ "16777217 - f", "(16777217) - f" },
+        .{ "f == -2147483647", "f == (-2147483647)" },
+        .{ "f = 16777217", "f = (16777217)" },
+        .{ "f * DEBUG_CHANNEL", "f * (2147483647)" },
+        .{ "-((float)16777217)", "-((float)((16777217)))" },
+        // These fit into a 32-bit float, or aren't used in a calculation
+        .{ "f * 16777216", "f * 16777216.0" },
+        .{ "f * -2147483648", "f * -2147483648.0" },
+        .{ "llFabs((float)16777217)", "llFabs(16777216.0)" },
+        .{ "<16777217, 0, 0>", "<16777216.0, 0.0, 0.0>" },
+        .{ "a * (integer)((float)16777217)", "a * 16777216" },
+    };
+    for (same) |expressions| try expectSameBytecode(expressions[0], expressions[1]);
+
+    // Wrong scripts still give an error
+    for ([_][]const u8{ "16777217 * \"text\"", "(float)16777217 % 2", "f * 16777217 *", "unknown - 16777217" }) |expression|
+        try expectCompileError(expression);
 }
