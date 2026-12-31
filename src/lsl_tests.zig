@@ -806,3 +806,13 @@ test "LSL constants beyond the range of an integer compile" {
         },
     }
 }
+
+test "a vector times a rotation doesn't depend on the processor" {
+    const lua: *Lua = try initLSLState(testing.allocator);
+    defer lua.deinit();
+
+    // A processor that multiplies and adds in one step gives -2.98e-08 here, unless the build
+    // forbids it
+    try lua.doString("return (vector(3, 0, 0) * quaternion(0, 0, 0.70710677, 0.70710677)).x");
+    try expectEqual(0, try lua.toNumber(-1));
+}

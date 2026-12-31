@@ -538,9 +538,17 @@ pub const Number = c.lua_Number;
 pub const CReaderFn = *const fn (state: ?*LuaState, data: ?*anyopaque, size: [*c]usize) callconv(.c) [*c]const u8;
 
 /// The possible status of a call to `Lua.resumeThread`
-pub const ResumeStatus = enum(u1) {
-    ok = StatusCode.ok,
-    yield = StatusCode.yield,
+pub const ResumeStatus = switch (lang) {
+    .luau => enum(u3) {
+        ok = StatusCode.ok,
+        yield = StatusCode.yield,
+        /// Stopped halfway by `Lua.breakThread()`
+        @"break" = c.LUA_BREAK,
+    },
+    else => enum(u1) {
+        ok = StatusCode.ok,
+        yield = StatusCode.yield,
+    },
 };
 
 /// Reference constants
@@ -3074,6 +3082,24 @@ pub const Lua = opaque {
                 unreachable;
             },
         }
+    }
+
+    /// Stop the running thread halfway, also when it's inside other coroutines. The outermost
+    /// `resumeThread()` returns `.break`, and resuming that thread goes on where it stopped.
+    /// Only for interrupt callbacks that slua calls with -1 or -6 (LUA_INTERRUPT_NORMAL and
+    /// LUA_INTERRUPT_CALLTAIL), and only while `isYieldable()`.
+    /// Only available in Luau
+    pub fn breakThread(lua: *Lua) void {
+        if (lang != .luau) @compileError(@src().fn_name ++ " is only available in Luau.");
+        _ = c.lua_break(@ptrCast(lua));
+    }
+
+    /// Call the interrupt callback as soon as the running C function has returned to Lua code.
+    /// Does nothing when the thread isn't yieldable.
+    /// Only available in slua (ServerLua)
+    pub fn interruptOnCallTail(lua: *Lua) void {
+        if (lang != .luau) @compileError(@src().fn_name ++ " is only available in slua (Luau fork).");
+        _ = c.luau_interruptoncalltail(@ptrCast(lua));
     }
 
     fn yieldCont52(lua: *Lua, num_results: i32, ctx: i32, k: CFn) noreturn {
