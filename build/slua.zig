@@ -70,9 +70,10 @@ pub fn configureWithTailslide(b: *Build, target: Build.ResolvedTarget, optimize:
             lib.addIncludePath(ts_dep.path("generated"));
         }
 
-        // Add LSLCompiler.cpp (provides compileLSL C++ function and internal logic)
+        // Includes LSLCompiler.cpp (provides compileLSL C++ function and internal logic)
+        lib.addIncludePath(upstream.path(""));
         lib.addCSourceFile(.{
-            .file = upstream.path("Compiler/src/LSLCompiler.cpp"),
+            .file = b.path("src/lsl_compiler.cpp"),
             .flags = flags,
         });
 
