@@ -856,3 +856,68 @@ test "a vector times a rotation doesn't depend on the processor" {
     try lua.doString("return (vector(3, 0, 0) * quaternion(0, 0, 0.70710677, 0.70710677)).x");
     try expectEqual(0, try lua.toNumber(-1));
 }
+
+fn expressionBytecode(allocator: std.mem.Allocator, expression: []const u8) ![]const u8 {
+    const source = try std.fmt.allocPrint(allocator,
+        \\integer a = 8; integer b = 3; float f = 0.5; vector v = <1, 2, 3>;
+        \\default {{ state_entry() {{ llOwnerSay((string)({s})); }} }}
+    , .{expression});
+    defer allocator.free(source);
+    switch (try zslua.compileLSL(allocator, source)) {
+        .bytecode => |bytecode| return bytecode,
+        .@"error" => |message| {
+            defer allocator.free(message);
+            std.debug.print("{s}: {s}\n", .{ expression, message });
+            return error.LSLCompilationFailed;
+        },
+    }
+}
+
+test "LSL: a minus counts after the *, / and % behind it" {
+    const same = [_][2][]const u8{
+        .{ "a / -4 / b", "a / -(4 / b)" },
+        .{ "-4 / a", "-(4 / a)" },
+        .{ "-0.5 * a / b * f", "-(0.5 * a / b * f)" },
+        .{ "a * -2 * -3 * b", "a * -(2 * -(3 * b))" },
+        .{ "a * -2 * -b * 3 % a", "a * -(2 * -(b * 3 % a))" },
+        .{ "~-2 * a", "~(-(2 * a))" },
+        .{ "b % !~-2 * a / b", "b % !~(-(2 * a / b))" },
+        .{ "a - -4 * b - -5 / a", "a - (-(4 * b)) - (-(5 / a))" },
+        .{ "v * -2 * f", "v * -(2 * f)" },
+        .{ "llAbs(a / -4 / b)", "llAbs(a / -(4 / b))" },
+        .{ "a = b * -4 / a", "a = b * -(4 / a)" },
+        // The lowest integer has no positive counterpart
+        .{ "a * -2147483648 / b", "a * -(2147483648 / b)" },
+        // Brackets, casts, calls and other operators end what it applies to
+        .{ "a / (-4) / b", "(a / (-4)) / b" },
+        .{ "(integer)-4 / a", "((integer)-4) / a" },
+        .{ "llAbs(-4) / a", "(llAbs(-4)) / a" },
+        .{ "a * -4 + b", "(a * -4) + b" },
+        .{ "a * -4 - b * a", "(a * -4) - (b * a)" },
+        .{ "-4 << a", "(-4 << a)" },
+    };
+    for (same) |expressions| {
+        const actual = try expressionBytecode(testing.allocator, expressions[0]);
+        defer testing.allocator.free(actual);
+        const expected = try expressionBytecode(testing.allocator, expressions[1]);
+        defer testing.allocator.free(expected);
+        testing.expectEqualSlices(u8, expected, actual) catch |err| {
+            std.debug.print("{s} isn't {s}\n", .{ expressions[0], expressions[1] });
+            return err;
+        };
+    }
+
+    // Wrong scripts still give an error
+    for ([_][]const u8{ "a * -4 * \"text\"", "~-0.5 * a", "-4 *", "a * -4 / * b" }) |expression| {
+        const source = try std.fmt.allocPrint(testing.allocator, "integer a; default {{ state_entry() {{ a = {s}; }} }}", .{expression});
+        defer testing.allocator.free(source);
+        switch (try zslua.compileLSL(testing.allocator, source)) {
+            .bytecode => |bytecode| {
+                testing.allocator.free(bytecode);
+                std.debug.print("{s} compiled\n", .{expression});
+                return error.TestUnexpectedResult;
+            },
+            .@"error" => |message| testing.allocator.free(message),
+        }
+    }
+}
