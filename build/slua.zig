@@ -36,6 +36,9 @@ pub fn configureWithTailslide(b: *Build, target: Build.ResolvedTarget, optimize:
         "-DLUACODEGEN_API=extern\"C\"",
         "-Wno-return-type-c-linkage",
         "-Wno-unknown-attributes",
+        // Otherwise the last bit of a float depends on the processor: newer ones can multiply
+        // and add in one step. Linden Lab's own build has this flag too.
+        "-ffp-contract=off",
     };
 
     // Flags with optional additions
