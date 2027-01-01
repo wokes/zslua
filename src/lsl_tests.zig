@@ -98,6 +98,60 @@ test "push an integer of LSL's own type" {
     }
 }
 
+/// Push an integer like a function that counts from 1 unless its first upvalue is true
+fn pushIndex(lua: *Lua) i32 {
+    lua.pushLSLIndex(@intCast(lua.checkInteger(1)));
+    return 1;
+}
+
+test "pushed integers equal the script's own" {
+    const lua: *Lua = try initLSLState(testing.allocator);
+    defer lua.deinit();
+
+    for ([_]i32{ 0, 1, -1, -5, std.math.minInt(i32), std.math.maxInt(i32) }) |value| {
+        // slua makes this one itself
+        const source = try std.fmt.allocPrintSentinel(testing.allocator, "return integer('{d}')", .{value}, 0);
+        defer testing.allocator.free(source);
+        try lua.doString(source);
+
+        lua.pushLSLInteger(value);
+        lua.pushTypedLSLInteger(value);
+        lua.pushBoolean(true);
+        lua.pushClosure(zslua.wrap(pushIndex), 1);
+        lua.pushValue(1);
+        lua.call(.{ .args = 1, .results = 1 });
+
+        for (2..5) |i| {
+            const pushed: i32 = @intCast(i);
+            try expect(lua.equal(1, pushed));
+            try expect(lua.rawEqual(1, pushed));
+            try expectEqual(value, try lua.toInteger(pushed));
+
+            // Also as the key of a table
+            lua.createTable(0, 1);
+            lua.pushValue(pushed);
+            lua.pushBoolean(true);
+            lua.rawSetTable(-3);
+            lua.pushValue(1);
+            try expectEqual(.boolean, lua.rawGetTable(-2));
+            lua.pop(2);
+        }
+        lua.setTop(0);
+    }
+}
+
+test "pushed integers are numbers in SLua" {
+    // Without the thread data for LSL, as in an SLua script
+    const lua: *Lua = try .init(testing.allocator);
+    defer lua.deinit();
+    for ([_]i32{ 0, 1, -1, std.math.minInt(i32), std.math.maxInt(i32) }) |value| {
+        lua.pushLSLInteger(value);
+        try expectEqual(.number, lua.typeOf(-1));
+        try expectEqual(@as(f64, @floatFromInt(value)), try lua.toNumber(-1));
+        lua.pop(1);
+    }
+}
+
 test "LSL vector arithmetic" {
     const lua: *Lua = try initLSLState(testing.allocator);
     defer lua.deinit();

@@ -4903,10 +4903,21 @@ pub const Lua = opaque {
     pub fn pushLSLInteger(lua: *Lua, val: i32) void {
         if (lang != .luau) @compileError(@src().fn_name ++ " is only available in slua (Luau fork).");
         _ = c.luaSL_pushnativeinteger(@ptrCast(lua), val);
+        lua.clearUpperBits();
+    }
+
+    /// Store the LSL integer on top of the stack as slua's VM does, with the upper 32 bits empty.
+    /// slua's macro `luaSL_pushinteger` fills them for a negative number, and `==` compares all 64.
+    /// Anything else on top stays as it is.
+    fn clearUpperBits(lua: *Lua) void {
+        const pushed = c.lua_tolightuserdatatagged(@ptrCast(lua), -1, c.LU_TAG_LSL_INTEGER) orelse return;
+        const bits: u32 = @truncate(@intFromPtr(pushed));
+        lua.pop(1);
+        lua.pushTypedLSLInteger(@bitCast(bits));
     }
 
     /// Push an integer of LSL's own type, also in an SLua script. `pushLSLInteger` gives
-    /// those a number. The same as the macro `luaSL_pushinteger`.
+    /// those a number.
     ///
     /// Only available in slua (ServerLua)
     ///
@@ -4915,7 +4926,7 @@ pub const Lua = opaque {
     /// * Errors: `never`
     pub fn pushTypedLSLInteger(lua: *Lua, val: i32) void {
         if (lang != .luau) @compileError(@src().fn_name ++ " is only available in slua (Luau fork).");
-        const bits: usize = @bitCast(@as(isize, val));
+        const bits: u32 = @bitCast(val);
         c.lua_pushlightuserdatatagged(@ptrCast(lua), @ptrFromInt(bits), c.LU_TAG_LSL_INTEGER);
     }
 
@@ -4929,6 +4940,7 @@ pub const Lua = opaque {
     pub fn pushLSLIndex(lua: *Lua, index: i32) void {
         if (lang != .luau) @compileError(@src().fn_name ++ " is only available in slua (Luau fork).");
         c.luaSL_pushindexlike(@ptrCast(lua), index);
+        lua.clearUpperBits();
     }
 
     /// Check and get an LSL index-like value at the given stack position
